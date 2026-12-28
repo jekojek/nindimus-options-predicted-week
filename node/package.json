@@ -1,0 +1,6 @@
+{
+  "name": "nindimus-options-predicted-week",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node test.mjs", "bot": "node bot.mjs", "bind": "node bind.mjs" }
+}
