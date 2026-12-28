@@ -73,7 +73,7 @@ function usSessionOpen(ny) {
   return SESSION_DATES.has(ny.date) && ny.minutes >= 570 && ny.minutes < 960;
 }
 
-let state = { seq: Math.floor(Date.now() / 1000), dayKey: null, dayStartEquity: null, haltedDay: null, entries: {}, ordersPlaced: 0, fillsSeen: 0 };
+let state = { seq: Math.floor(Date.now() / 1000), dayKey: null, dayStartEquity: null, haltedDay: null, entries: {}, pendingUs: {}, ordersPlaced: 0, fillsSeen: 0 };
 if (existsSync(STATE_PATH)) {
   try { state = { ...state, ...JSON.parse(readFileSync(STATE_PATH, 'utf8')) }; } catch { /* fresh state */ }
 }
@@ -210,6 +210,9 @@ async function entries(equity, positions, ny) {
     for (const underlying of ['SPY', 'QQQ']) {
       if (budget() <= 0) break;
       if ([...held].some((s) => s.startsWith(underlying))) continue;
+      // One resting US limit attempt per underlying per day: an unfilled
+      // limit must not stack a fresh order every poll cycle.
+      if (state.pendingUs[underlying] === ny.date) continue;
       const { closes, spot } = await yahooCloses(underlying);
       const signal = trendSignal(closes);
       log('us_signal', { underlying, spot, score: Number(signal.score.toFixed(5)), direction: signal.direction });
@@ -224,6 +227,7 @@ async function entries(equity, positions, ny) {
           limit_price: cand.limit.toFixed(2),
         });
         const filled = Number(accepted.order?.filled_qty || 0);
+        state.pendingUs[underlying] = ny.date;
         if (filled > 0) {
           state.entries[cand.symbol] = { premium: Number(accepted.order.avg_fill_price || cand.estPremium), at: new Date().toISOString(), arm: 'us' };
           positions.push({ symbol: cand.symbol, qty: String(filled) });
