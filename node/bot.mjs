@@ -103,8 +103,24 @@ async function loadDeribitInstruments() {
   return deribitInstruments;
 }
 
+let bookCache = { at: 0, quotes: new Map() };
+async function deribitQuotes() {
+  if (Date.now() - bookCache.at < 90000) return bookCache.quotes;
+  // One book-summary call for every USDC option quote; per-instrument ticker
+  // calls hit Deribit's public rate limit (HTTP 429) in the first cycle.
+  const doc = await getJson(`${DERIBIT}/get_book_summary_by_currency?currency=USDC&kind=option`);
+  const quotes = new Map();
+  for (const row of doc.result || []) {
+    if (/^(BTC|ETH)_USDC-/.test(row.instrument_name)) {
+      quotes.set(row.instrument_name, { bid: Number(row.bid_price), ask: Number(row.ask_price), mark: Number(row.mark_price) });
+    }
+  }
+  bookCache = { at: Date.now(), quotes };
+  return quotes;
+}
+
 async function deribitCandidate(underlying, spot, direction) {
-  const instruments = await loadDeribitInstruments();
+  const [instruments, quotes] = await Promise.all([loadDeribitInstruments(), deribitQuotes()]);
   const now = Date.now();
   const type = direction === 'call' ? 'C' : 'P';
   const cands = instruments
@@ -115,11 +131,9 @@ async function deribitCandidate(underlying, spot, direction) {
       return days >= 7 && days <= 35 && Math.abs(i.strike / spot - 1) <= 0.03;
     })
     .sort((a, b) => Math.abs(a.strike - spot) - Math.abs(b.strike - spot) || a.expiryMs - b.expiryMs);
-  for (const cand of cands.slice(0, 6)) {
-    const doc = await getJson(`${DERIBIT}/ticker?instrument_name=${encodeURIComponent(cand.name)}`);
-    const t = doc.result || {};
-    const bid = Number(t.best_bid_price), ask = Number(t.best_ask_price);
-    if (spreadOk(bid, ask)) return { symbol: cand.name, bid, ask, mid: (bid + ask) / 2, delta: t.greeks?.delta };
+  for (const cand of cands.slice(0, 8)) {
+    const q = quotes.get(cand.name);
+    if (q && spreadOk(q.bid, q.ask)) return { symbol: cand.name, bid: q.bid, ask: q.ask, mid: (q.bid + q.ask) / 2 };
   }
   return null;
 }
@@ -177,9 +191,11 @@ async function cycle() {
 
   // Position exits: premium take-profit / stop, US flatten before the close.
   for (const p of positions) {
-    const entry = state.entries[p.symbol];
+    // Fills can land after the order response (filled_qty 0 at accept), so
+    // fall back to the venue's avg_cost when no entry premium was recorded.
+    const entryPremium = state.entries[p.symbol]?.premium || Number(p.avg_cost) || null;
     const mark = p.mark_price != null ? Number(p.mark_price) : null;
-    const exit = entry && mark ? positionExit(entry.premium, mark) : null;
+    const exit = entryPremium && mark ? positionExit(entryPremium, mark) : null;
     const usLate = isOccSymbol(p.symbol) && ny.minutes >= 945;
     if (exit || usLate) {
       try {
@@ -228,11 +244,13 @@ async function entries(equity, positions, ny) {
         });
         const filled = Number(accepted.order?.filled_qty || 0);
         state.pendingUs[underlying] = ny.date;
+        // Count the accepted order toward caps even if the fill lands after
+        // the response, so one cycle cannot open a fourth position.
+        positions.push({ symbol: cand.symbol, qty: String(filled) });
+        held.add(cand.symbol);
+        spentThisCycle += qty * cand.estPremium * 100;
         if (filled > 0) {
           state.entries[cand.symbol] = { premium: Number(accepted.order.avg_fill_price || cand.estPremium), at: new Date().toISOString(), arm: 'us' };
-          positions.push({ symbol: cand.symbol, qty: String(filled) });
-          held.add(cand.symbol);
-          spentThisCycle += filled * Number(accepted.order.avg_fill_price || cand.estPremium) * 100;
         }
         saveState();
       } catch (err) { log('us_order_error', { symbol: cand.symbol, error: err.message }); }
@@ -254,11 +272,11 @@ async function entries(equity, positions, ny) {
     try {
       const accepted = await placeOrder({ symbol: cand.symbol, side: 'buy', type: 'market', qty: String(qty) });
       const filled = Number(accepted.order?.filled_qty || 0);
+      positions.push({ symbol: cand.symbol, qty: String(filled) });
+      held.add(cand.symbol);
+      spentThisCycle += qty * cand.ask;
       if (filled > 0) {
         state.entries[cand.symbol] = { premium: Number(accepted.order.avg_fill_price || cand.ask), at: new Date().toISOString(), arm: 'deribit' };
-        positions.push({ symbol: cand.symbol, qty: String(filled) });
-        held.add(cand.symbol);
-        spentThisCycle += filled * Number(accepted.order.avg_fill_price || cand.ask);
       }
       saveState();
     } catch (err) { log('deribit_order_error', { symbol: cand.symbol, error: err.message }); }
