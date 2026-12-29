@@ -1,23 +1,37 @@
-// Nindimus Options Desk — balanced (route B) long-premium options strategy.
+// Nindimus Options Desk — v2 measured-aggressive long-premium strategy.
 // Pure decision helpers, unit-tested in test.mjs. No network, no secrets.
 //
-// Route B parameters, chosen by the entrant before the first session:
-//   target +1.0%..+1.5% equity per NYSE day, steady rather than explosive;
-//   day stop -1.2% (flatten + halt), day profit-lock +2.0% (flatten + halt);
-//   total premium at risk <= 32% of equity, per position <= 12%,
-//   at most 3 concurrent positions, long premium only (no naked shorts,
-//   no stock/crypto hedge fills — options only, per the race gates).
+// Iteration ledger:
+//   v1 (route B, balanced, commit 6db1bb3b): target +1.0%..+1.5%/day,
+//     day stop -1.2%, lock +2.0%, premium <=32% total / 10% per position,
+//     spread <=5%, exits +60%/-35%, trend threshold 0.0015.
+//     Live result after two NYSE days: rank 1036/1135, MPPM -3.43,
+//     paper equity $97,293 (-2.71%), day-stop hit both days. Diagnosis:
+//     spread/surcharge cost about -0.43% of equity on entry, weak trend
+//     scores (0.007-0.011) did not carry premium + theta, and the +2%
+//     day lock capped the upside below what MPPM(gamma=10) recovery
+//     needs: even three +2% days left MPPM near +1.3, under the rank-25
+//     line (MPPM 2.31 / +0.94% on Dec 29 2026 14:10 WIB). Recovery
+//     needs roughly +4% per remaining day.
+//   v2 (this file, approved Dec 29 2026): target +3%..+5% equity per
+//     NYSE day; day stop -1.8% (flatten + halt), day profit-lock +5.0%;
+//     total premium at risk <= 50% of equity, per position <= 22%,
+//     at most 3 concurrent positions, long premium only (no naked
+//     shorts, no stock/crypto hedge fills — options only, race gates);
+//     spread <= 3% of mid; exits +100%/-40% premium; trend threshold
+//     0.006 to filter the weak signals that lost in v1 (untested live,
+//     a hypothesis, not a proven improvement).
 
 export const PARAMS = {
-  dayStopPct: -1.2,
-  dayLockPct: 2.0,
-  maxPremiumFrac: 0.32,
-  perPositionFrac: 0.10,
+  dayStopPct: -1.8,
+  dayLockPct: 5.0,
+  maxPremiumFrac: 0.50,
+  perPositionFrac: 0.22,
   maxPositions: 3,
-  maxSpreadFrac: 0.05,
-  takeProfitPremiumPct: 60,
-  stopPremiumPct: -35,
-  trendThreshold: 0.0015,
+  maxSpreadFrac: 0.03,
+  takeProfitPremiumPct: 100,
+  stopPremiumPct: -40,
+  trendThreshold: 0.006,
 };
 
 export function ema(values, period) {

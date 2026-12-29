@@ -15,22 +15,23 @@ ok(trendSignal(falling).direction === 'put', 'falling trend buys puts');
 ok(trendSignal(flat).direction === null, 'flat market stands aside');
 ok(trendSignal([1, 2, 3]).direction === null, 'short history stands aside');
 
-// Spread gate: <=5% of mid only.
-ok(spreadOk(9.8, 10.2) === true, '4% spread accepted');
+// Spread gate (v2): <=3% of mid only.
+ok(spreadOk(9.9, 10.1) === true, '2% spread accepted');
+ok(spreadOk(9.8, 10.2) === false, '4% spread rejected in v2');
 ok(spreadOk(9.0, 10.2) === false, '12.5% spread rejected');
 ok(spreadOk(0, 10) === false, 'missing bid rejected');
 
-// Daily brake (route B): stop -1.2%, lock +2.0%.
-ok(dayBrake(100000, 98700).action === 'flatten_halt', 'day stop at -1.3% flattens');
-ok(dayBrake(100000, 98850).action === 'hold', 'day -1.15% still holds');
-ok(dayBrake(100000, 102100).reason === 'day_lock', 'day lock at +2.1% flattens');
-ok(dayBrake(100000, 101500).action === 'hold', 'day +1.5% still holds');
+// Daily brake (v2): stop -1.8%, lock +5.0%.
+ok(dayBrake(100000, 98100).action === 'flatten_halt', 'day stop at -1.9% flattens');
+ok(dayBrake(100000, 98300).action === 'hold', 'day -1.7% still holds');
+ok(dayBrake(100000, 105100).reason === 'day_lock', 'day lock at +5.1% flattens');
+ok(dayBrake(100000, 104000).action === 'hold', 'day +4.0% still holds');
 
 // Premium budget caps.
-ok(premiumBudget(100000, 0, 0) === 10000, 'per-position budget 10% of equity');
-ok(premiumBudget(100000, 30000, 2) === 2000, 'total premium cap 32% binds');
+ok(premiumBudget(100000, 0, 0) === 22000, 'per-position budget 22% of equity');
+ok(premiumBudget(100000, 45000, 2) === 5000, 'total premium cap 50% binds');
 ok(premiumBudget(100000, 0, PARAMS.maxPositions) === 0, 'max positions binds');
-ok(premiumBudget(100000, 40000, 1) === 0, 'over-cap premium blocks entries');
+ok(premiumBudget(100000, 50000, 1) === 0, 'over-cap premium blocks entries');
 
 // Sizing floors to venue steps and respects the 24% single-order cap.
 ok(qtyForPremium(10000, 2790, 1, 0.01, 100000) === 3.58, 'Deribit BTC qty floored to 0.01');
@@ -51,8 +52,9 @@ ok(call > 5 && call < 12, `ATM SPY 11d call estimate sane (${call.toFixed(2)})`)
 ok(Math.abs(call - put) < 0.5, 'ATM put-call parity approx');
 
 // Position exits.
-ok(positionExit(10, 16.5) === 'take_profit', 'take profit at +65% premium');
-ok(positionExit(10, 6.4) === 'stop_loss', 'stop loss at -36% premium');
+ok(positionExit(10, 20.5) === 'take_profit', 'take profit at +105% premium');
+ok(positionExit(10, 16.5) === null, 'v1 take-profit level +65% now holds');
+ok(positionExit(10, 5.9) === 'stop_loss', 'stop loss at -41% premium');
 ok(positionExit(10, 11) === null, 'small gain holds');
 
 // Bind nonce shape and determinism.

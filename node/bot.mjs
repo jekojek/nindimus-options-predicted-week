@@ -1,7 +1,7 @@
 // Nindimus Options Desk — live bot for predicted-options-all-week-01.
 // Runs outside the make.fun sandbox on the entrant's machine, paper trading
 // on predicted.gg. Long premium only, options only, every race order tagged
-// mf1.<commit8>.<n>. Route B (balanced): see strategy.mjs PARAMS.
+// mf1.<commit8>.<n>. v2 measured-aggressive: see strategy.mjs PARAMS.
 //
 // Env: PREDICTED_SECRET_FILE (agent.json with api_key) or CT_API_KEY,
 //      RACE_COMMIT8, BOT_STATE, BOT_HEARTBEAT, POLL_SEC, DRY_RUN=1.
