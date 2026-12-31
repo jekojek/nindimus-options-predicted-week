@@ -1,4 +1,4 @@
-// Nindimus Options Desk — v2 measured-aggressive long-premium strategy.
+// Nindimus Options Desk — v3 all-out recovery long-premium strategy.
 // Pure decision helpers, unit-tested in test.mjs. No network, no secrets.
 //
 // Iteration ledger:
@@ -13,7 +13,19 @@
 //     needs: even three +2% days left MPPM near +1.3, under the rank-25
 //     line (MPPM 2.31 / +0.94% on Dec 29 2026 14:10 WIB). Recovery
 //     needs roughly +4% per remaining day.
-//   v2 (this file, approved Dec 29 2026): target +3%..+5% equity per
+//   v3 (this file, approved Dec 31 2026 evening, two sessions left):
+//     splits so far -1.34%, -1.39%, +5.00% (MPPM 0.83), and Dec 31
+//     already -2.18% intraday with the v2 day-stop halt latched, so v2
+//     cannot trade the Dec 31 NYSE session at all. Closing Dec 31 at
+//     -2.18% leaves final MPPM near 1.26 even on a +5% Jan 4; recovering
+//     Dec 31 to +2.7% with +2.7% on Jan 4 reaches MPPM 3, and +5.2%
+//     both days reaches MPPM 5. v3 therefore widens the day stop to
+//     -4.0% (accepting a worse down day as the price of a recovery
+//     chance), raises the day lock to +8.0%, premium caps to 75% total
+//     / 24% per position, exits +150%/-50%; spread gate and trend
+//     threshold unchanged. A latched halt now clears when the brake no
+//     longer triggers, so a parameter change can re-arm the same day.
+//   v2 (approved Dec 29 2026): target +3%..+5% equity per
 //     NYSE day; day stop -1.8% (flatten + halt), day profit-lock +5.0%;
 //     total premium at risk <= 50% of equity, per position <= 22%,
 //     at most 3 concurrent positions, long premium only (no naked
@@ -23,14 +35,14 @@
 //     a hypothesis, not a proven improvement).
 
 export const PARAMS = {
-  dayStopPct: -1.8,
-  dayLockPct: 5.0,
-  maxPremiumFrac: 0.50,
-  perPositionFrac: 0.22,
+  dayStopPct: -4.0,
+  dayLockPct: 8.0,
+  maxPremiumFrac: 0.75,
+  perPositionFrac: 0.24,
   maxPositions: 3,
   maxSpreadFrac: 0.03,
-  takeProfitPremiumPct: 100,
-  stopPremiumPct: -40,
+  takeProfitPremiumPct: 150,
+  stopPremiumPct: -50,
   trendThreshold: 0.006,
 };
 
@@ -75,6 +87,13 @@ export function dayBrake(dayStartEquity, equity) {
   if (dayPct <= PARAMS.dayStopPct) return { action: 'flatten_halt', dayPct, reason: 'day_stop' };
   if (dayPct >= PARAMS.dayLockPct) return { action: 'flatten_halt', dayPct, reason: 'day_lock' };
   return { action: 'hold', dayPct };
+}
+
+// A halt latched earlier today clears once the brake no longer triggers
+// (equity recovered, or parameters widened by a new version). While flat
+// after a halt, equity does not move on its own, so this cannot oscillate.
+export function shouldClearHalt(haltedDay, today, brake) {
+  return haltedDay === today && brake?.action === 'hold';
 }
 
 // Premium budget for a new position, in USD. Zero when any cap binds.

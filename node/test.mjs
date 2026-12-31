@@ -1,6 +1,6 @@
 // Unit tests for strategy helpers. Run: node test.mjs
 import assert from 'node:assert';
-import { trendSignal, spreadOk, dayBrake, premiumBudget, qtyForPremium, tagFor, bsPremium, occSymbol, isOccSymbol, positionExit, PARAMS } from './strategy.mjs';
+import { trendSignal, spreadOk, dayBrake, shouldClearHalt, premiumBudget, qtyForPremium, tagFor, bsPremium, occSymbol, isOccSymbol, positionExit, PARAMS } from './strategy.mjs';
 import { computeBindNonce } from './bind.mjs';
 
 let n = 0;
@@ -21,17 +21,22 @@ ok(spreadOk(9.8, 10.2) === false, '4% spread rejected in v2');
 ok(spreadOk(9.0, 10.2) === false, '12.5% spread rejected');
 ok(spreadOk(0, 10) === false, 'missing bid rejected');
 
-// Daily brake (v2): stop -1.8%, lock +5.0%.
-ok(dayBrake(100000, 98100).action === 'flatten_halt', 'day stop at -1.9% flattens');
-ok(dayBrake(100000, 98300).action === 'hold', 'day -1.7% still holds');
-ok(dayBrake(100000, 105100).reason === 'day_lock', 'day lock at +5.1% flattens');
-ok(dayBrake(100000, 104000).action === 'hold', 'day +4.0% still holds');
+// Daily brake (v3): stop -4.0%, lock +8.0%.
+ok(dayBrake(100000, 95900).action === 'flatten_halt', 'day stop at -4.1% flattens');
+ok(dayBrake(100000, 97820).action === 'hold', 'day -2.18% (Dec 31 intraday) trades again in v3');
+ok(dayBrake(100000, 108100).reason === 'day_lock', 'day lock at +8.1% flattens');
+ok(dayBrake(100000, 105000).action === 'hold', 'day +5.0% still holds in v3');
+
+// Latched halt clears only when the brake no longer triggers.
+ok(shouldClearHalt('2026-12-31', '2026-12-31', dayBrake(100000, 97820)) === true, 'latched halt clears under widened v3 stop');
+ok(shouldClearHalt('2026-12-31', '2026-12-31', dayBrake(100000, 95000)) === false, 'halt stays while brake still triggers');
+ok(shouldClearHalt('2026-12-30', '2026-12-31', dayBrake(100000, 97820)) === false, 'yesterday halt is not today halt');
 
 // Premium budget caps.
-ok(premiumBudget(100000, 0, 0) === 22000, 'per-position budget 22% of equity');
-ok(premiumBudget(100000, 45000, 2) === 5000, 'total premium cap 50% binds');
+ok(premiumBudget(100000, 0, 0) === 24000, 'per-position budget 24% of equity');
+ok(premiumBudget(100000, 70000, 2) === 5000, 'total premium cap 75% binds');
 ok(premiumBudget(100000, 0, PARAMS.maxPositions) === 0, 'max positions binds');
-ok(premiumBudget(100000, 50000, 1) === 0, 'over-cap premium blocks entries');
+ok(premiumBudget(100000, 75000, 1) === 0, 'over-cap premium blocks entries');
 
 // Sizing floors to venue steps and respects the 24% single-order cap.
 ok(qtyForPremium(10000, 2790, 1, 0.01, 100000) === 3.58, 'Deribit BTC qty floored to 0.01');
@@ -52,9 +57,10 @@ ok(call > 5 && call < 12, `ATM SPY 11d call estimate sane (${call.toFixed(2)})`)
 ok(Math.abs(call - put) < 0.5, 'ATM put-call parity approx');
 
 // Position exits.
-ok(positionExit(10, 20.5) === 'take_profit', 'take profit at +105% premium');
-ok(positionExit(10, 16.5) === null, 'v1 take-profit level +65% now holds');
-ok(positionExit(10, 5.9) === 'stop_loss', 'stop loss at -41% premium');
+ok(positionExit(10, 25.5) === 'take_profit', 'take profit at +155% premium');
+ok(positionExit(10, 20.5) === null, 'v2 take-profit level +105% now holds');
+ok(positionExit(10, 4.9) === 'stop_loss', 'stop loss at -51% premium');
+ok(positionExit(10, 5.9) === null, 'v2 stop level -41% now holds');
 ok(positionExit(10, 11) === null, 'small gain holds');
 
 // Bind nonce shape and determinism.

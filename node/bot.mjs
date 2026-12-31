@@ -6,7 +6,7 @@
 // Env: PREDICTED_SECRET_FILE (agent.json with api_key) or CT_API_KEY,
 //      RACE_COMMIT8, BOT_STATE, BOT_HEARTBEAT, POLL_SEC, DRY_RUN=1.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { PARAMS, trendSignal, spreadOk, dayBrake, premiumBudget, qtyForPremium, tagFor, bsPremium, occSymbol, isOccSymbol, positionExit } from './strategy.mjs';
+import { PARAMS, trendSignal, spreadOk, dayBrake, shouldClearHalt, premiumBudget, qtyForPremium, tagFor, bsPremium, occSymbol, isOccSymbol, positionExit } from './strategy.mjs';
 
 const API = process.env.PREDICTED_API_URL || 'https://api.predicted.gg';
 const DERIBIT = 'https://www.deribit.com/api/v2/public';
@@ -186,6 +186,11 @@ async function cycle() {
     state.haltedDay = ny.date;
     saveState();
     return 'halted';
+  }
+  if (shouldClearHalt(state.haltedDay, ny.date, brake)) {
+    log('halt_cleared', { dayPct: brake.dayPct });
+    state.haltedDay = null;
+    saveState();
   }
   if (state.haltedDay === ny.date) return 'halted';
 
